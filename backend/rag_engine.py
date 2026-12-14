@@ -17,20 +17,17 @@ def process_batch_pdfs(file_paths):
         total_pages = 0
         
         for file_path in file_paths:
-            text_content = ""
             filename = os.path.basename(file_path)
-            
+
             with pdfplumber.open(file_path) as pdf:
                 total_pages += len(pdf.pages)
-                for page in pdf.pages:
-                    extracted = page.extract_text()
-                    if extracted:
-                        text_content += extracted + "\n"
-            
-            if text_content.strip():
-                # Har file ka apna Document object banega
-                doc = Document(page_content=text_content, metadata={"source": filename})
-                all_documents.append(doc)
+                for page_number, page in enumerate(pdf.pages, start=1):
+                    text = page.extract_text()
+                    if text and text.strip():
+                        all_documents.append(Document(
+                            page_content=text,
+                            metadata={"source": filename, "page": page_number},
+                        ))
 
         if not all_documents:
             return False, "No valid text found in any uploaded PDF."
@@ -69,7 +66,10 @@ def get_answer_context(query):
             return ""
 
         # Combine multiple documents into context
-        context_text = "\n\n".join([f"[File: {doc.metadata.get('source', 'Unknown')}]\n{doc.page_content}" for doc, score in docs_and_scores])
+        context_text = "\n\n".join(
+            f"[File: {doc.metadata.get('source', 'Unknown')} | Page: {doc.metadata.get('page', '-')}]\n{doc.page_content}"
+            for doc, score in docs_and_scores
+        )
         return context_text
     except Exception as e:
         return ""
