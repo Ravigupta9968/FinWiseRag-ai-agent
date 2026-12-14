@@ -38,32 +38,29 @@ def is_index_available():
     return os.path.exists("faiss_index")
 
 @app.post("/upload")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    os.makedirs("uploads", exist_ok=True)
-    saved_file_paths = []
-    
-    for file in files:
-        if file.filename:
-            file_location = os.path.join("uploads", file.filename)
-            with open(file_location, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
-            saved_file_paths.append(file_location)
-    
-    if not saved_file_paths:
-        raise HTTPException(status_code=400, detail="No files were uploaded or files were empty.")
+def upload_documents(files: List[UploadFile] = File(...)):
+    with tempfile.TemporaryDirectory() as temp_dir:
+        paths = []
+        for file in files:
+            data = file.file.read(MAX_FILE_SIZE + 1)
+            try:
+                name = validate_pdf(file.filename, data)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
 
-    success, message = process_batch_pdfs(saved_file_paths) 
-    
-    for file_path in saved_file_paths:
-        try:
-            os.remove(file_path)
-        except Exception as e:
-            print(f"Cleanup error: {e}")
+            path = os.path.join(temp_dir, name)
+            if path in paths:
+                raise HTTPException(status_code=400, detail=f"Duplicate file name: {name}")
+            with open(path, "wb") as buffer:
+                buffer.write(data)
+            paths.append(path)
+
+        success, message = process_batch_pdfs(paths)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)
-        
-    return {"message": message, "filenames": [os.path.basename(f) for f in saved_file_paths]}
+
+    return {"message": message, "filenames": [os.path.basename(p) for p in paths]}
 
 @app.post("/chat")
 async def chat_with_pdf(request: QueryRequest):
