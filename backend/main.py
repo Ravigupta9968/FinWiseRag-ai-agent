@@ -9,7 +9,9 @@ from typing import List
 import shutil
 from datetime import datetime
 from rag_engine import process_batch_pdfs, get_answer_context
-# IMPORTfor Free Web Search
+import tempfile
+from upload_utils import MAX_FILE_SIZE, validate_pdf
+from prompts import SYSTEM_PROMPT
 from ddgs import DDGS
 
 app = FastAPI()
@@ -79,13 +81,14 @@ async def chat_with_pdf(request: QueryRequest):
         }
     
     # first, try to get context from the document
-    context = get_answer_context(request.question)
+    search_query = to_english_query(request.question)
+    context = get_answer_context(search_query)
     source_type = "document" 
     
     # If no context from document, try web search
     if not context:
         print("Context not found in PDF. Switching to Web Search...")
-        web_results = search_web(request.question)
+        web_results = search_web(search_query)
         if web_results:
             context = web_results
             source_type = "web"
@@ -94,45 +97,19 @@ async def chat_with_pdf(request: QueryRequest):
 
     current_date = datetime.now().strftime("%B %Y")
 
-    # Construct Prompt
-    prompt = f"""
-    You are FinRAG, an elite Enterprise Document Assistant.
-    TODAY'S DATE: {current_date}
+    user_message = f"""TODAY'S DATE: {current_date}
     SOURCE TYPE: {source_type.upper()}
-
-    ### CORE INSTRUCTIONS:
-    Answer based ONLY on the source type provided.
     
-    ### 1. IF SOURCE = 'DOCUMENT':
-    - **Strict Retrieval:** Answer ONLY using the text provided in CONTEXT.
-    - **Citations:** You MUST cite the page number or section (e.g., "According to Page 5...").
-    - **No Hallucination:** If the answer is not in the text, say: "Information not found in the document."
-    - **Formatting:** Summarize long sections. Do not copy huge text blocks. Use bullet points for lists.
-
-    ### 2. IF SOURCE = 'WEB':
-    - Summarize the provided search results.
-    - Start with: "Based on web search results..."
-    - Cite the source name if available.
-
-    ### 3. IF SOURCE = 'NONE' (Context is Empty):
-    - **Greetings:** Reply politely to "Hello/Hi".
-    - **Definitions:** Use your Internal Knowledge for definitions (e.g., "What is AI?"). Start with: "(General Knowledge):".
-    - **Specific Data:** If asking for specific details (e.g., "Revenue?", "CEO?"), refuse politely: "Information not found."
-    - **Garbage Input:** If input is "1234" or gibberish, ask for clarification.
-
-    ### 4. LANGUAGE RULE:
-    - Respond in the SAME language as the user's question (English -> English, Hindi -> Hindi).
-
-    ---
-    CONTEXT ({source_type}):
+    CONTEXT:
     {context}
-    ---
-
-    USER QUESTION: {request.question}
-    """
+    
+    QUESTION: {request.question}"""
     
     chat_completion = client.chat.completions.create(
-        messages=[{"role": "user", "content": prompt}],
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ],
         model="openai/gpt-oss-20b",
         temperature=0,
     )
@@ -169,6 +146,23 @@ def search_web(query):
             print(f"Web Search Error (attempt {attempt}): {e}")
             time.sleep(attempt)
     return ""
+
+
+def to_english_query(question):
+    try:
+        result = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            temperature=0,
+            messages=[
+                {"role": "system", "content": "Rewrite the user's message as a short English search query. If it is already English, return it unchanged. Reply with the query only."},
+                {"role": "user", "content": question},
+            ],
+        )
+        return result.choices[0].message.content.strip() or question
+    except Exception as e:
+        print(f"Query Rewrite Error: {e}")
+        return question
+
 
 if __name__ == "__main__":
     import uvicorn
