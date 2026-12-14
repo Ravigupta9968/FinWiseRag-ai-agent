@@ -9,7 +9,7 @@ import shutil
 from datetime import datetime
 from rag_engine import process_batch_pdfs, get_answer_context
 # IMPORTfor Free Web Search
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 
 app = FastAPI()
 
@@ -135,7 +135,7 @@ async def chat_with_pdf(request: QueryRequest):
     
     chat_completion = client.chat.completions.create(
         messages=[{"role": "user", "content": prompt}],
-        model="llama-3.1-8b-instant",
+        model="openai/gpt-oss-20b",
         temperature=0,
     )
     
@@ -157,7 +157,7 @@ def search_web(query):
             return ""
 
         print(f"Searching Web for: {query}")
-        results = DDGS().text(query, region='wt-wt', safesearch='moderate', max_results=3)
+        results = DDGS().text(query, max_results=3)
         
         if results:
             return "\n\n".join([f"Source: {r['title']}\nSnippet: {r['body']}\nLink: {r['href']}" for r in results])
