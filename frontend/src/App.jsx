@@ -3,6 +3,7 @@ import axios from 'axios';
 import FileUpload from './components/FileUpload';
 import ChatInterface from './components/ChatInterface';
 import './App.css';
+const API_URL = import.meta.env.VITE_API_URL || "https://finwiserag-backend.onrender.com";
 
 function App() {
   const [files, setFiles] = useState([]); // Array for multiple files
@@ -27,7 +28,7 @@ function App() {
     });
 
     try {
-      await axios.post("https://finwiserag-backend.onrender.com/upload", formData, {
+      await axios.post(`${API_URL}/upload`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setUploadStatus("✅ System Ready: Knowledge Base Updated");
@@ -53,7 +54,7 @@ function App() {
     setLoading(true);
 
     try {
-      const res = await axios.post("https://finwiserag-backend.onrender.com/chat", {
+      const res = await axios.post(`${API_URL}/chat`, {
         question: query
       });
 
