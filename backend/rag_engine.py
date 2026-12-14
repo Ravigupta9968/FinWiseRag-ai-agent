@@ -6,6 +6,7 @@ from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 embedding_model = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+SCORE_THRESHOLD = 1.3  # score kam = match achha
 
 # Batch PDF Processing Function
 def process_batch_pdfs(file_paths):
@@ -62,7 +63,8 @@ def get_answer_context(query):
         docs_and_scores = new_db.similarity_search_with_score(query, k=8)
         
         score = docs_and_scores[0][1]
-        if score > 2.0: 
+        print(f"QUERY: {query} | BEST SCORE: {score:.3f}")
+        if score > SCORE_THRESHOLD:
             return ""
 
         # Combine multiple documents into context
