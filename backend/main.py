@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from groq import Groq
 from dotenv import load_dotenv
 import os
+import time
 from typing import List
 import shutil
 from datetime import datetime
@@ -151,20 +152,26 @@ async def chat_with_pdf(request: QueryRequest):
     return {"response": response_text, "source_context": final_source}
 
 def search_web(query):
-    try:
-        skip_words = ["hello", "hi", "hey", "thanks", "ok", "bye"]
-        if query.lower().strip() in skip_words or len(query.strip()) < 3:
-            return ""
+    skip_words = ["hello", "hi", "hey", "thanks", "ok", "bye"]
+    if query.lower().strip() in skip_words or len(query.strip()) < 3:
+        return ""
 
-        print(f"Searching Web for: {query}")
-        results = DDGS().text(query, max_results=3)
-        
-        if results:
-            return "\n\n".join([f"Source: {r['title']}\nSnippet: {r['body']}\nLink: {r['href']}" for r in results])
-        return ""
-    except Exception as e:
-        print(f"Web Search Error: {e}")
-        return ""
+    print(f"Searching Web for: {query}")
+    for attempt in range(1, 4):
+        try:
+            results = DDGS().text(query, max_results=3)
+            if results:
+                blocks = []
+                for r in results:
+                    block = f"Source: {r['title']}\nSnippet: {r['body']}"
+                    if r["href"].startswith("http"):
+                        block += f"\nLink: {r['href']}"
+                    blocks.append(block)
+                return "\n\n".join(blocks)
+        except Exception as e:
+            print(f"Web Search Error (attempt {attempt}): {e}")
+            time.sleep(attempt)
+    return ""
 
 if __name__ == "__main__":
     import uvicorn
