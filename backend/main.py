@@ -13,6 +13,8 @@ import tempfile
 from upload_utils import MAX_FILE_SIZE, validate_pdf
 from prompts import SYSTEM_PROMPT
 from formatting import format_sources, small_talk
+from agent import run_agent
+from prompts import AGENT_PROMPT, SYSTEM_PROMPT
 from ddgs import DDGS
 
 app = FastAPI()
@@ -78,50 +80,30 @@ def chat_with_pdf(request: QueryRequest):
             "source_context": "",
         }
 
-    # First try the document, then the web
-    search_query = to_english_query(request.question)
-    context = get_answer_context(search_query)
-    source_type = "document"
-
-    if not context:
-        print("Context not found in PDF. Switching to Web Search...")
-        context = search_web(search_query)
-        source_type = "web" if context else "none"
-
-    current_date = datetime.now().strftime("%B %Y")
-
-    if any("\u0900" <= ch <= "\u097f" for ch in request.question):
-        reply_style = "Hindi in Devanagari script."
-    else:
-        reply_style = (
-            "Roman (Latin) letters only, never Devanagari. "
-            "If the question is Hinglish, reply in Hinglish, for example: "
-            "'LLM ki ek weakness hallucination hai.' "
-            "If it is English, reply in English."
-        )
-
-    user_message = f"""TODAY'S DATE: {current_date}
-SOURCE TYPE: {source_type.upper()}
-
-CONTEXT:
-{context}
+    reply_style = (
+        "Hindi in Devanagari script."
+        if any("\u0900" <= ch <= "\u097f" for ch in request.question)
+        else "Latin letters only. Hinglish gets Hinglish, English gets English."
+    )
+    user_message = f"""TODAY'S DATE: {datetime.now().strftime("%B %Y")}
 
 QUESTION: {request.question}
 
-REPLY STYLE: {reply_style}
-Write citations exactly as (file name, Page N), with the word Page in English."""
+REPLY STYLE: {reply_style}"""
 
-    chat_completion = client.chat.completions.create(
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
-        ],
-        model="openai/gpt-oss-20b",
-        temperature=0,
-    )
+    try:
+        response_text, source_context = run_agent(
+            client,
+            "openai/gpt-oss-20b",
+            AGENT_PROMPT,
+            user_message,
+            lambda q: get_answer_context(q, threshold=None),
+            search_web,
+        )
+    except Exception as e:
+        print(f"Agent Error: {e}")
+        return {"response": "Something went wrong. Please try again.", "source_context": ""}
 
-    response_text = chat_completion.choices[0].message.content
-    source_context = format_sources(context, source_type, response_text)
     return {"response": response_text, "source_context": source_context}
 
 def search_web(query):

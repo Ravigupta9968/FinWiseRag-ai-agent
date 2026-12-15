@@ -5,6 +5,7 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from hybrid import bm25_search, reciprocal_rank_fusion
+from pdf_text import extract_page_text
 
 embedding_model = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
 SCORE_THRESHOLD = 1.3  # score kam = match achha
@@ -24,7 +25,7 @@ def process_batch_pdfs(file_paths):
             with pdfplumber.open(file_path) as pdf:
                 total_pages += len(pdf.pages)
                 for page_number, page in enumerate(pdf.pages, start=1):
-                    text = page.extract_text()
+                    text = extract_page_text(page)
                     if text and text.strip():
                         all_documents.append(Document(
                             page_content=text,
@@ -57,14 +58,14 @@ def process_batch_pdfs(file_paths):
         return False, str(e)
 
 # Context Retrieval Function same rahega
-def get_answer_context(query):
+def get_answer_context(query, threshold=SCORE_THRESHOLD):
     try:
         db = FAISS.load_local("faiss_index", embedding_model, allow_dangerous_deserialization=True)
         dense = db.similarity_search_with_score(query, k=20)
 
         score = dense[0][1]
         print(f"QUERY: {query} | BEST SCORE: {score:.3f}")
-        if score > SCORE_THRESHOLD:
+        if threshold is not None and score > threshold:
             return ""
 
         all_chunks = list(db.docstore._dict.values())
