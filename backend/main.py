@@ -12,6 +12,7 @@ from rag_engine import process_batch_pdfs, get_answer_context
 import tempfile
 from upload_utils import MAX_FILE_SIZE, validate_pdf
 from prompts import SYSTEM_PROMPT
+from formatting import format_sources, small_talk
 from ddgs import DDGS
 
 app = FastAPI()
@@ -65,46 +66,51 @@ def upload_documents(files: List[UploadFile] = File(...)):
     return {"message": message, "filenames": [os.path.basename(p) for p in paths]}
 
 @app.post("/chat")
-async def chat_with_pdf(request: QueryRequest):
-    
-    # CHECK the INDEX BEFORE ANY PROCESSING ---
+def chat_with_pdf(request: QueryRequest):
+    # Greetings need no search or LLM call
+    reply = small_talk(request.question)
+    if reply:
+        return {"response": reply, "source_context": ""}
+
     if not is_index_available():
-        # Handle politely
-        greeting_words = ["hello", "hi", "hey", "good morning", "thanks", "thank you", "ok", "bye"]
-        if any(word in request.question.lower().strip() for word in greeting_words):
-             return {"response": "Hello! I am FinRAG, ready to analyze your documents. Please upload a PDF file first to begin.", "source_context": ""}
-        
-        # Block all other queries
         return {
-            "response": "I cannot answer your question yet. Please upload a PDF file to the sidebar first to build the document knowledge base.",
-            "source_context": ""
+            "response": "Please upload a PDF file from the sidebar first.",
+            "source_context": "",
         }
-    
-    # first, try to get context from the document
+
+    # First try the document, then the web
     search_query = to_english_query(request.question)
     context = get_answer_context(search_query)
-    source_type = "document" 
-    
-    # If no context from document, try web search
+    source_type = "document"
+
     if not context:
         print("Context not found in PDF. Switching to Web Search...")
-        web_results = search_web(search_query)
-        if web_results:
-            context = web_results
-            source_type = "web"
-        else:
-            source_type = "none"
+        context = search_web(search_query)
+        source_type = "web" if context else "none"
 
     current_date = datetime.now().strftime("%B %Y")
 
+    if any("\u0900" <= ch <= "\u097f" for ch in request.question):
+        reply_style = "Hindi in Devanagari script."
+    else:
+        reply_style = (
+            "Roman (Latin) letters only, never Devanagari. "
+            "If the question is Hinglish, reply in Hinglish, for example: "
+            "'LLM ki ek weakness hallucination hai.' "
+            "If it is English, reply in English."
+        )
+
     user_message = f"""TODAY'S DATE: {current_date}
-    SOURCE TYPE: {source_type.upper()}
-    
-    CONTEXT:
-    {context}
-    
-    QUESTION: {request.question}"""
-    
+SOURCE TYPE: {source_type.upper()}
+
+CONTEXT:
+{context}
+
+QUESTION: {request.question}
+
+REPLY STYLE: {reply_style}
+Write citations exactly as (file name, Page N), with the word Page in English."""
+
     chat_completion = client.chat.completions.create(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -113,17 +119,10 @@ async def chat_with_pdf(request: QueryRequest):
         model="openai/gpt-oss-20b",
         temperature=0,
     )
-    
+
     response_text = chat_completion.choices[0].message.content
-
-    # Prepare source context for response
-    final_source = context
-    if source_type == "web":
-        final_source = "🌐 **Fetched from Web:**\n" + context
-    elif source_type == "none" or "information not found" in response_text.lower():
-        final_source = ""
-
-    return {"response": response_text, "source_context": final_source}
+    source_context = format_sources(context, source_type, response_text)
+    return {"response": response_text, "source_context": source_context}
 
 def search_web(query):
     skip_words = ["hello", "hi", "hey", "thanks", "ok", "bye"]

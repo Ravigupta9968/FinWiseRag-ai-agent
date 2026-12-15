@@ -11,7 +11,7 @@ const SourceBox = ({ source }) => {
   if (!source || source.length < 150) {
     return (
       <div className="citation">
-        <div className="citation-header"><FaQuoteLeft size={12}/> Verified Source:</div>
+        <div className="citation-header"><FaQuoteLeft size={12}/> Source:</div>
         <div className="citation-content">{source}</div>
       </div>
     );
@@ -19,7 +19,7 @@ const SourceBox = ({ source }) => {
 
   return (
     <div className="citation">
-      <div className="citation-header"><FaQuoteLeft size={12}/> Verified Source:</div>
+      <div className="citation-header"><FaQuoteLeft size={12}/> Source:</div>
       
       <div className={`citation-content ${isExpanded ? 'expanded' : 'collapsed'}`}>
         <ReactMarkdown remarkPlugins={[remarkGfm]}>
