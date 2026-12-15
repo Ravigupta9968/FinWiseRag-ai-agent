@@ -10,13 +10,16 @@ def call(name, query, i=1):
 
 class FakeClient:
     """Plays back scripted model messages."""
-    def __init__(self, script):
+    def __init__(self, script, fail_forced=False):
+        self.fail_forced = fail_forced
         self.script = iter(script)
         self.chat = N(completions=N(create=self.create))
         self.tool_choices = []
 
     def create(self, **kw):
         self.tool_choices.append(kw["tool_choice"])
+        if self.fail_forced and isinstance(kw["tool_choice"], dict):
+            raise ValueError("forced choice not supported")
         return N(choices=[N(message=next(self.script))])
 
 
@@ -51,3 +54,13 @@ def test_stops_looping_after_max_rounds():
     loop = [N(content=None, tool_calls=[call("web_search", "x")]) for _ in range(3)]
     client, (answer, _) = run(loop + [N(content="final", tool_calls=None)])
     assert answer == "final" and client.tool_choices[-1] == "none"
+
+def test_documents_are_searched_first():
+    client, _ = run([N(content="Hi!", tool_calls=None)])
+    assert client.tool_choices[0]["function"]["name"] == "search_documents"
+
+
+def test_falls_back_to_auto_if_forcing_fails():
+    client = FakeClient([N(content="ok", tool_calls=None)], fail_forced=True)
+    answer, _ = run_agent(client, "m", "sys", "q", lambda q: DOC, lambda q: WEB)
+    assert answer == "ok" and client.tool_choices[-1] == "auto"    

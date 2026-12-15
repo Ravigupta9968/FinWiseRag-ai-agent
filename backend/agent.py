@@ -31,6 +31,11 @@ TOOLS = [
 
 MAX_ROUNDS = 3
 
+def _ask(client, model, messages, tool_choice):
+    return client.chat.completions.create(
+        model=model, messages=messages, tools=TOOLS, tool_choice=tool_choice, temperature=0
+    ).choices[0].message
+
 def run_agent(client, model, system_prompt, user_message, doc_search, web_search, history=None):
     """Let the model call tools until it can answer. Returns (answer, source_markdown)."""
     tools_impl = {"search_documents": doc_search, "web_search": web_search}
@@ -42,14 +47,20 @@ def run_agent(client, model, system_prompt, user_message, doc_search, web_search
     doc_ctx, web_ctx = "", ""
 
     for round_no in range(MAX_ROUNDS + 1):
-        last = round_no == MAX_ROUNDS
-        reply = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            tools=TOOLS,
-            tool_choice="none" if last else "auto",
-            temperature=0,
-        ).choices[0].message
+        if round_no == MAX_ROUNDS:
+            choice = "none"
+        elif round_no == 0:
+            # Always look in the documents first
+            choice = {"type": "function", "function": {"name": "search_documents"}}
+        else:
+            choice = "auto"
+        try:
+            reply = _ask(client, model, messages, choice)
+        except Exception as e:
+            if round_no != 0:
+                raise
+            print(f"Forced tool choice failed ({e}); using auto")
+            reply = _ask(client, model, messages, "auto")
 
         if not reply.tool_calls:
             answer = reply.content or ""
