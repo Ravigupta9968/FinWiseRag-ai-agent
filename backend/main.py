@@ -35,8 +35,14 @@ if not GROQ_API_KEY:
     print("ERROR: GROQ_API_KEY not found!")
 client = Groq(api_key=GROQ_API_KEY)
 
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class QueryRequest(BaseModel):
     question: str
+    history: List[ChatMessage] = []
 
 def is_index_available():
     """Checks if the FAISS index folder exists."""
@@ -91,6 +97,12 @@ QUESTION: {request.question}
 
 REPLY STYLE: {reply_style}"""
 
+    history = [
+        {"role": "assistant" if m.role == "ai" else "user", "content": m.content[:1500]}
+        for m in request.history[-6:]
+        if m.role in ("user", "ai")
+    ]
+
     try:
         response_text, source_context = run_agent(
             client,
@@ -99,6 +111,7 @@ REPLY STYLE: {reply_style}"""
             user_message,
             lambda q: get_answer_context(q, threshold=None),
             search_web,
+            history=history,
         )
     except Exception as e:
         print(f"Agent Error: {e}")

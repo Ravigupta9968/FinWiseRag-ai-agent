@@ -54,8 +54,14 @@ function App() {
     setLoading(true);
 
     try {
+      const history = messages
+        .filter(m => (m.role === 'user' || m.role === 'ai') && !m.content.startsWith('⚠️') && !m.content.startsWith('Welcome'))
+        .slice(-6)
+        .map(m => ({ role: m.role, content: m.content }));
+
       const res = await axios.post(`${API_URL}/chat`, {
-        question: query
+        question: query,
+        history
       });
 
       setMessages([...newMessages, { 

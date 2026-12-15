@@ -31,14 +31,14 @@ TOOLS = [
 
 MAX_ROUNDS = 3
 
-
-def run_agent(client, model, system_prompt, user_message, doc_search, web_search):
+def run_agent(client, model, system_prompt, user_message, doc_search, web_search, history=None):
     """Let the model call tools until it can answer. Returns (answer, source_markdown)."""
     tools_impl = {"search_documents": doc_search, "web_search": web_search}
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_message},
-    ]
+    messages = (
+        [{"role": "system", "content": system_prompt}]
+        + (history or [])
+        + [{"role": "user", "content": user_message}]
+    )
     doc_ctx, web_ctx = "", ""
 
     for round_no in range(MAX_ROUNDS + 1):
