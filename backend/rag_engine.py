@@ -4,8 +4,11 @@ from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from hybrid import bm25_search, reciprocal_rank_fusion
+from pdf_text import extract_page_text
 
 embedding_model = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+SCORE_THRESHOLD = 1.3  # score kam = match achha
 
 # Batch PDF Processing Function
 def process_batch_pdfs(file_paths):
@@ -17,20 +20,17 @@ def process_batch_pdfs(file_paths):
         total_pages = 0
         
         for file_path in file_paths:
-            text_content = ""
             filename = os.path.basename(file_path)
-            
+
             with pdfplumber.open(file_path) as pdf:
                 total_pages += len(pdf.pages)
-                for page in pdf.pages:
-                    extracted = page.extract_text()
-                    if extracted:
-                        text_content += extracted + "\n"
-            
-            if text_content.strip():
-                # Har file ka apna Document object banega
-                doc = Document(page_content=text_content, metadata={"source": filename})
-                all_documents.append(doc)
+                for page_number, page in enumerate(pdf.pages, start=1):
+                    text = extract_page_text(page)
+                    if text and text.strip():
+                        all_documents.append(Document(
+                            page_content=text,
+                            metadata={"source": filename, "page": page_number},
+                        ))
 
         if not all_documents:
             return False, "No valid text found in any uploaded PDF."
@@ -58,18 +58,25 @@ def process_batch_pdfs(file_paths):
         return False, str(e)
 
 # Context Retrieval Function same rahega
-def get_answer_context(query):
+def get_answer_context(query, threshold=SCORE_THRESHOLD):
     try:
-        new_db = FAISS.load_local("faiss_index", embedding_model, allow_dangerous_deserialization=True)
-        # Search thoda badha diya taaki multiple files se data mil sake
-        docs_and_scores = new_db.similarity_search_with_score(query, k=8)
-        
-        score = docs_and_scores[0][1]
-        if score > 2.0: 
+        db = FAISS.load_local("faiss_index", embedding_model, allow_dangerous_deserialization=True)
+        dense = db.similarity_search_with_score(query, k=20)
+
+        score = dense[0][1]
+        print(f"QUERY: {query} | BEST SCORE: {score:.3f}")
+        if threshold is not None and score > threshold:
             return ""
 
-        # Combine multiple documents into context
-        context_text = "\n\n".join([f"[File: {doc.metadata.get('source', 'Unknown')}]\n{doc.page_content}" for doc, score in docs_and_scores])
-        return context_text
+        all_chunks = list(db.docstore._dict.values())
+        docs = reciprocal_rank_fusion(
+            [[doc for doc, _ in dense], bm25_search(query, all_chunks, k=20)]
+        )
+
+        return "\n\n".join(
+            f"[File: {doc.metadata.get('source', 'Unknown')} | Page: {doc.metadata.get('page', '-')}]\n{doc.page_content}"
+            for doc in docs
+        )
     except Exception as e:
+        print(f"Retrieval Error: {e}")
         return ""

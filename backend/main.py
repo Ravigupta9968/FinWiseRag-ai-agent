@@ -4,12 +4,18 @@ from pydantic import BaseModel
 from groq import Groq
 from dotenv import load_dotenv
 import os
+import time
 from typing import List
 import shutil
 from datetime import datetime
 from rag_engine import process_batch_pdfs, get_answer_context
-# IMPORTfor Free Web Search
-from duckduckgo_search import DDGS
+import tempfile
+from upload_utils import MAX_FILE_SIZE, validate_pdf
+from prompts import SYSTEM_PROMPT
+from formatting import format_sources, small_talk
+from agent import run_agent
+from prompts import AGENT_PROMPT, SYSTEM_PROMPT
+from ddgs import DDGS
 
 app = FastAPI()
 
@@ -29,142 +35,128 @@ if not GROQ_API_KEY:
     print("ERROR: GROQ_API_KEY not found!")
 client = Groq(api_key=GROQ_API_KEY)
 
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class QueryRequest(BaseModel):
     question: str
+    history: List[ChatMessage] = []
 
 def is_index_available():
     """Checks if the FAISS index folder exists."""
     return os.path.exists("faiss_index")
 
 @app.post("/upload")
-async def upload_documents(files: List[UploadFile] = File(...)):
-    os.makedirs("uploads", exist_ok=True)
-    saved_file_paths = []
-    
-    for file in files:
-        if file.filename:
-            file_location = os.path.join("uploads", file.filename)
-            with open(file_location, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
-            saved_file_paths.append(file_location)
-    
-    if not saved_file_paths:
-        raise HTTPException(status_code=400, detail="No files were uploaded or files were empty.")
+def upload_documents(files: List[UploadFile] = File(...)):
+    with tempfile.TemporaryDirectory() as temp_dir:
+        paths = []
+        for file in files:
+            data = file.file.read(MAX_FILE_SIZE + 1)
+            try:
+                name = validate_pdf(file.filename, data)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
 
-    success, message = process_batch_pdfs(saved_file_paths) 
-    
-    for file_path in saved_file_paths:
-        try:
-            os.remove(file_path)
-        except Exception as e:
-            print(f"Cleanup error: {e}")
+            path = os.path.join(temp_dir, name)
+            if path in paths:
+                raise HTTPException(status_code=400, detail=f"Duplicate file name: {name}")
+            with open(path, "wb") as buffer:
+                buffer.write(data)
+            paths.append(path)
+
+        success, message = process_batch_pdfs(paths)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)
-        
-    return {"message": message, "filenames": [os.path.basename(f) for f in saved_file_paths]}
+
+    return {"message": message, "filenames": [os.path.basename(p) for p in paths]}
 
 @app.post("/chat")
-async def chat_with_pdf(request: QueryRequest):
-    
-    # CHECK the INDEX BEFORE ANY PROCESSING ---
+def chat_with_pdf(request: QueryRequest):
+    # Greetings need no search or LLM call
+    reply = small_talk(request.question)
+    if reply:
+        return {"response": reply, "source_context": ""}
+
     if not is_index_available():
-        # Handle politely
-        greeting_words = ["hello", "hi", "hey", "good morning", "thanks", "thank you", "ok", "bye"]
-        if any(word in request.question.lower().strip() for word in greeting_words):
-             return {"response": "Hello! I am FinRAG, ready to analyze your documents. Please upload a PDF file first to begin.", "source_context": ""}
-        
-        # Block all other queries
         return {
-            "response": "I cannot answer your question yet. Please upload a PDF file to the sidebar first to build the document knowledge base.",
-            "source_context": ""
+            "response": "Please upload a PDF file from the sidebar first.",
+            "source_context": "",
         }
-    
-    # first, try to get context from the document
-    context = get_answer_context(request.question)
-    source_type = "document" 
-    
-    # If no context from document, try web search
-    if not context:
-        print("Context not found in PDF. Switching to Web Search...")
-        web_results = search_web(request.question)
-        if web_results:
-            context = web_results
-            source_type = "web"
-        else:
-            source_type = "none"
 
-    current_date = datetime.now().strftime("%B %Y")
-
-    # Construct Prompt
-    prompt = f"""
-    You are FinRAG, an elite Enterprise Document Assistant.
-    TODAY'S DATE: {current_date}
-    SOURCE TYPE: {source_type.upper()}
-
-    ### CORE INSTRUCTIONS:
-    Answer based ONLY on the source type provided.
-    
-    ### 1. IF SOURCE = 'DOCUMENT':
-    - **Strict Retrieval:** Answer ONLY using the text provided in CONTEXT.
-    - **Citations:** You MUST cite the page number or section (e.g., "According to Page 5...").
-    - **No Hallucination:** If the answer is not in the text, say: "Information not found in the document."
-    - **Formatting:** Summarize long sections. Do not copy huge text blocks. Use bullet points for lists.
-
-    ### 2. IF SOURCE = 'WEB':
-    - Summarize the provided search results.
-    - Start with: "Based on web search results..."
-    - Cite the source name if available.
-
-    ### 3. IF SOURCE = 'NONE' (Context is Empty):
-    - **Greetings:** Reply politely to "Hello/Hi".
-    - **Definitions:** Use your Internal Knowledge for definitions (e.g., "What is AI?"). Start with: "(General Knowledge):".
-    - **Specific Data:** If asking for specific details (e.g., "Revenue?", "CEO?"), refuse politely: "Information not found."
-    - **Garbage Input:** If input is "1234" or gibberish, ask for clarification.
-
-    ### 4. LANGUAGE RULE:
-    - Respond in the SAME language as the user's question (English -> English, Hindi -> Hindi).
-
-    ---
-    CONTEXT ({source_type}):
-    {context}
-    ---
-
-    USER QUESTION: {request.question}
-    """
-    
-    chat_completion = client.chat.completions.create(
-        messages=[{"role": "user", "content": prompt}],
-        model="llama-3.1-8b-instant",
-        temperature=0,
+    reply_style = (
+        "Hindi in Devanagari script."
+        if any("\u0900" <= ch <= "\u097f" for ch in request.question)
+        else "Latin letters only. Hinglish gets Hinglish, English gets English."
     )
-    
-    response_text = chat_completion.choices[0].message.content
+    user_message = f"""TODAY'S DATE: {datetime.now().strftime("%B %Y")}
 
-    # Prepare source context for response
-    final_source = context
-    if source_type == "web":
-        final_source = "🌐 **Fetched from Web:**\n" + context
-    elif source_type == "none" or "information not found" in response_text.lower():
-        final_source = ""
+QUESTION: {request.question}
 
-    return {"response": response_text, "source_context": final_source}
+REPLY STYLE: {reply_style}"""
+
+    history = [
+        {"role": "assistant" if m.role == "ai" else "user", "content": m.content[:1500]}
+        for m in request.history[-6:]
+        if m.role in ("user", "ai")
+    ]
+
+    try:
+        response_text, source_context = run_agent(
+            client,
+            "openai/gpt-oss-20b",
+            AGENT_PROMPT,
+            user_message,
+            lambda q: get_answer_context(q, threshold=None),
+            search_web,
+            history=history,
+        )
+    except Exception as e:
+        print(f"Agent Error: {e}")
+        return {"response": "Something went wrong. Please try again.", "source_context": ""}
+
+    return {"response": response_text, "source_context": source_context}
 
 def search_web(query):
-    try:
-        skip_words = ["hello", "hi", "hey", "thanks", "ok", "bye"]
-        if query.lower().strip() in skip_words or len(query.strip()) < 3:
-            return ""
+    skip_words = ["hello", "hi", "hey", "thanks", "ok", "bye"]
+    if query.lower().strip() in skip_words or len(query.strip()) < 3:
+        return ""
 
-        print(f"Searching Web for: {query}")
-        results = DDGS().text(query, region='wt-wt', safesearch='moderate', max_results=3)
-        
-        if results:
-            return "\n\n".join([f"Source: {r['title']}\nSnippet: {r['body']}\nLink: {r['href']}" for r in results])
-        return ""
+    print(f"Searching Web for: {query}")
+    for attempt in range(1, 4):
+        try:
+            results = DDGS().text(query, max_results=3)
+            if results:
+                blocks = []
+                for r in results:
+                    block = f"Source: {r['title']}\nSnippet: {r['body']}"
+                    if r["href"].startswith("http"):
+                        block += f"\nLink: {r['href']}"
+                    blocks.append(block)
+                return "\n\n".join(blocks)
+        except Exception as e:
+            print(f"Web Search Error (attempt {attempt}): {e}")
+            time.sleep(attempt)
+    return ""
+
+
+def to_english_query(question):
+    try:
+        result = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            temperature=0,
+            messages=[
+                {"role": "system", "content": "Rewrite the user's message as a short English search query. If it is already English, return it unchanged. Reply with the query only."},
+                {"role": "user", "content": question},
+            ],
+        )
+        return result.choices[0].message.content.strip() or question
     except Exception as e:
-        print(f"Web Search Error: {e}")
-        return ""
+        print(f"Query Rewrite Error: {e}")
+        return question
+
 
 if __name__ == "__main__":
     import uvicorn
