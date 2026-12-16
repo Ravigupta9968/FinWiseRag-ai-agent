@@ -1,91 +1,69 @@
-# 🚀 FinWiseRAG – Hybrid Retrieval Agent
+# FinWiseRAG: Agentic Document Assistant
 
-**Live Demo:** 👉 [https://finwiserag-ai-agent.vercel.app]
+Upload PDFs and ask questions. An agent searches your documents first and uses web search only when the answer is not there. Answers include file and page citations.
 
----
+## Features
 
-## 📌 Project Overview
+- Hybrid retrieval: FAISS (meaning) + BM25 (keywords), merged with Reciprocal Rank Fusion
+- Tool-calling agent (Groq, `openai/gpt-oss-20b`): always searches documents first, then decides on web search
+- Page-level citations and a short source list in the UI
+- Chat memory for follow-up questions
+- Hinglish, English and Hindi replies in the user's script
+- Two-column PDF layout handling
+- Upload validation (type, size, file name)
 
-**FinWiseRAG** is a production-ready, full-stack **Hybrid Retrieval-Augmented Generation (RAG)** system designed to answer **complex, multi-document queries** with high accuracy,while prioritizing **data security** and preventing **LLM hallucination**. It acts as an Intelligent Agent capable of deciding whether to rely on internal document context or external web search for answers.
+## Evaluation
 
-This system works as an **Intelligent Retrieval Agent** that automatically decides whether to use:
-- 📄 **Internal document knowledge**, or  
-- 🌐 **External web search (DuckDuckGo)**  
-based on context availability.
-**Demo link:** [https://www.linkedin.com/posts/ravi07gupta_buildinginpublic-rag-python-activity-7400395703690252288-41BU?utm_source=share&utm_medium=member_desktop&rcm=ACoAADOhl60BaS10lvebXhX-PE-fE1AagkMBrUI] 
----
+Retrieval is measured with `backend/evaluate.py` (hit@3 and MRR over 12 questions per PDF).
 
-## ✨ Key Features
+| PDF | FAISS MRR | Hybrid MRR |
+|---|---|---|
+| 5-page AI primer (single column) | 0.96 | 1.00 |
+| 9-page IRS Form W-8BEN instructions (two columns) | 0.92 | 0.90 |
 
-### 🔍 Hybrid Search & Routing
-- Intelligent routing layer that **auto-switches to DuckDuckGo Search** if document context is insufficient.
+Both reach hit@3 = 12/12. The test sets are small, so hybrid search helped on one PDF and did not on the other.
 
-### 📚 Multi-Document Indexing
-- Upload & index **multiple PDF files** into a **unified FAISS vector store**.
+## Architecture
 
-### 🎯 Source Fidelity (Hallucination Shield)
-- Custom **Source-Aware Prompting**:
-  - **Document-based answers** must be strictly sourced.
-  - **General knowledge answers** allowed but validated.
+```
+Upload -> parse (pdfplumber, page metadata) -> chunk -> embeddings -> FAISS
+Question -> agent -> search_documents (FAISS + BM25) -> [web_search] -> answer + sources
+```
 
-### 💻 Advanced UI/UX
-- Expandable **source evidence panel**  
-- Editable **chat history (Edit → Resubmit)**  
-- Smooth animations via **framer-motion**
+## Run locally
 
-### 🔐 Deployment Integrity
-- API keys stored securely using **Render Environment Variables**  
-- No client-side exposure on **Vercel**
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+# create backend/.env with GROQ_API_KEY=...
+uvicorn main:app --reload
 
----
+cd ../frontend
+npm install
+# create frontend/.env with VITE_API_URL=http://127.0.0.1:8000
+npm run dev
+```
 
-## 🏗️ Architecture Diagram (Conceptual)
+## Run with Docker
 
-The system operates via a decoupled architecture:
+```bash
+docker compose up --build
+```
 
-1. **Ingestion:**  
-   React → FastAPI `/upload` endpoint
+Open http://localhost:3000.
 
-2. **Vectorization:**  
-   `pdfplumber` extracts text, and Sentence-Transformers generate embeddings, which are stored locally in **FAISS**.
+## Tests
 
-3. **Inference:**  
-   FastAPI `/chat` endpoint triggers the **main agent loop**.
+```bash
+cd backend
+python -m pytest -q
+```
 
-4. **Decision Layer:**  
-   Custom Python logic checks if relevant context exists.  
-   If not, it **automatically switches to DuckDuckGo Web Search**.
+## Known limitations
 
-5. **LLM:**  
-   **Llama-3.1 (Groq)** generates the final grounded response based on the chosen source.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Tools & Frameworks |
-|-------|--------------------|
-| **Backend** | Python 3.10, FastAPI, Groq SDK, FAISS-CPU, LangChain-Core, DuckDuckGo Search |
-| **Frontend** | React.js (Vite), Axios, Framer-Motion, React-Icons |
-| **Deployment** | Render (Backend API), Vercel (Frontend Hosting) |
-| **Source Control** | Git + GitHub (Monorepo structure) |
-
----
-# 🧠 Core Workflow: Hybrid Agent Logic
-
-The system is defined by its Fallbacks and Decision Rules in the `/chat` endpoint:
-
-| Phase | Action | Outcome |
-|-------|--------|----------|
-| **Initial Check** | `main.py` runs `is_index_available()`. | ❗ If **False** immediately tells the user to upload a PDF (Blocks Web Search). |
-| **Layer 1: Document Search (RAG)** | `rag_engine.py` searches FAISS. | ✔ If Context is found **(Score < 2.0)**, the answer is derived STRICTLY from the document. (Highest Priority). |
-| **Layer 2: Web Fallback** | If **Context is not found** (Score > 2.0), system calls **DuckDuckGo** 🌍 Search. | Context is updated with real-time web snippets. |
-| **Layer 3: Generation & Decision** | Context (Document / Web / Empty) + Smart Prompt → **Groq(Llama-3.1)** | 🤖 If **context is empty**, LLM: <br>• Gives *general definitions* (e.g., "RAG stands for…") <br>• **Rejects specific facts** to avoid hallucination |
-
----
-
-
-
-
-
-
+- One shared index: a new upload replaces the previous documents (no per-user storage yet)
+- No login
+- Scanned (image-only) PDFs are not supported
+- Web answers depend on search snippets, so live data such as weather is not available
