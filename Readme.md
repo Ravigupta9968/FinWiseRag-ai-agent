@@ -11,6 +11,9 @@ Upload PDFs and ask questions. An agent searches your documents first and uses w
 - Hinglish, English and Hindi replies in the user's script
 - Two-column PDF layout handling
 - Upload validation (type, size, file name)
+- Per-browser session indexes: one user's files never mix with another's
+- Rate limiting: 20 chats and 5 uploads per minute per IP
+- Starter questions generated from each uploaded document
 
 ## Evaluation
 
@@ -63,7 +66,7 @@ python -m pytest -q
 
 ## Known limitations
 
-- One shared index: a new upload replaces the previous documents (no per-user storage yet)
+- Sessions are not real accounts: clearing browser storage starts a new session, and indexes are deleted after 24 hours
 - No login
 - Scanned (image-only) PDFs are not supported
 - Web answers depend on search snippets, so live data such as weather is not available
