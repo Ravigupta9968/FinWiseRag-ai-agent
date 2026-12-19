@@ -2,145 +2,87 @@ import { useState } from 'react';
 import axios from 'axios';
 import FileUpload from './components/FileUpload';
 import ChatInterface from './components/ChatInterface';
-import './App.css';
-const API_URL = import.meta.env.VITE_API_URL || "https://finwiserag-backend.onrender.com";
+import './index.css';
 
-function App() {
-  const [files, setFiles] = useState([]); // Array for multiple files
-  const [messages, setMessages] = useState([
-    { role: 'system', content: 'Welcome to FinWiseRAG. Upload a financial document to begin autonomous analysis.' }
-  ]);
+const API_URL = import.meta.env.VITE_API_URL || 'https://finwiserag-backend.onrender.com';
+
+export default function App() {
+  const [files, setFiles] = useState([]);
+  const [indexed, setIndexed] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState('');
+  const [status, setStatus] = useState({ state: 'idle', text: '' });
+  const [drawer, setDrawer] = useState(false);
 
-  // File Upload Logic
-  const handleUpload = async () => {
-    if (!files || files.length === 0) {
-      alert("Please select a file first!");
-      return;
-    }
-    setUploadStatus("⚙️ Indexing Vector Database...");
-    
-    const formData = new FormData();
-    files.forEach((file) => {
-        formData.append("files", file); 
-    });
+  const addFiles = (list) => {
+    const pdfs = Array.from(list).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
+    if (pdfs.length) setFiles((prev) => [...prev, ...pdfs]);
+  };
 
+  const handleIndex = async () => {
+    if (!files.length) return;
+    setStatus({ state: 'indexing', text: 'Reading and indexing your files. The first request can take a minute.' });
+    const body = new FormData();
+    files.forEach((f) => body.append('files', f));
     try {
-      await axios.post(`${API_URL}/upload`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setUploadStatus("✅ System Ready: Knowledge Base Updated");
-    } catch (error) {
-      console.error("Error uploading:", error);
-      setUploadStatus("❌ Ingestion Failed. Check API logs.");
+      await axios.post(`${API_URL}/upload`, body);
+      setIndexed(files.map((f) => f.name));
+      setFiles([]);
+      setStatus({ state: 'ready', text: 'Ready. Ask anything about these files.' });
+      setDrawer(false);
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setStatus({ state: 'error', text: typeof detail === 'string' ? detail : 'Upload failed. Check that the backend is running.' });
     }
   };
 
-  const handleRemoveFile = () => {
-    setFile(null);
-    setUploadStatus('');
-    setMessages([{ role: 'system', content: 'File removed. Upload a new document to start.' }]);
-  };
-
-  
-  const handleChat = async () => {
-    if (!query) return;
-
-    const newMessages = [...messages, { role: 'user', content: query }];
-    setMessages(newMessages);
+  const handleSend = async (override) => {
+    const question = (typeof override === 'string' ? override : query).trim();
+    if (!question || loading) return;
+    const history = messages
+      .filter((m) => !m.error)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content }));
+    setMessages([...messages, { role: 'user', content: question }]);
     setQuery('');
     setLoading(true);
-
     try {
-      const history = messages
-        .filter(m => (m.role === 'user' || m.role === 'ai') && !m.content.startsWith('⚠️') && !m.content.startsWith('Welcome'))
-        .slice(-6)
-        .map(m => ({ role: m.role, content: m.content }));
-
-      const res = await axios.post(`${API_URL}/chat`, {
-        question: query,
-        history
-      });
-
-      setMessages([...newMessages, { 
-        role: 'ai', 
-        content: res.data.response,
-        source: res.data.source_context 
-      }]);
-    } catch (error) {
-      setMessages([...newMessages, { role: 'ai', content: "⚠️ Connection Error: Ensure Backend is running." }]);
+      const res = await axios.post(`${API_URL}/chat`, { question, history });
+      setMessages((p) => [...p, { role: 'ai', content: res.data.response, source: res.data.source_context }]);
+    } catch {
+      setMessages((p) => [...p, { role: 'ai', error: true, content: 'Could not reach the server. Check your connection and try again.' }]);
     }
     setLoading(false);
   };
 
   return (
-    <div className="app-layout">
-      <div className="sidebar-container">
-        <FileUpload 
-          setFiles={setFiles} 
-          handleUpload={handleUpload} 
-          uploadStatus={uploadStatus} 
-          files={files}
-          handleRemoveFile={handleRemoveFile} 
-        />
-      </div>
-      <div className="main-content">
-        <ChatInterface 
-          messages={messages} 
-          query={query} 
-          setQuery={setQuery} 
-          handleChat={handleChat} 
-          loading={loading}
-          setMessages={setMessages}
-        />
-      </div>
-      
-      <style jsx="true">{`
-        .app-layout {
-          display: flex;
-          height: 100vh;
-          width: 100vw;
-          background: var(--bg-dark);
-          overflow: hidden; 
-        }
-        .sidebar-container {
-          width: 350px; 
-          background: var(--bg-sidebar);
-          border-right: 1px solid var(--border-color);
-          display: flex;
-          flex-direction: column;
-        }
-        .main-content {
-          flex: 1;
-          height: 100%;
-          position: relative;
-        }
-
-        
-        @media (max-width: 768px) {
-          .app-layout {
-            flex-direction: column; 
-            height: 100vh; 
-            overflow-y: auto;
-          }
-          .sidebar-container {
-            width: 100%;
-            height: auto;
-            max-height: 40vh; 
-            overflow-y: auto;
-            border-right: none;
-            border-bottom: 1px solid var(--border-color);
-          }
-          .main-content {
-            height: 60vh; 
-            width: 100%;
-          }
-        }
-      `}</style>
+    <div className="app">
+      <FileUpload
+        files={files}
+        setFiles={setFiles}
+        onAdd={addFiles}
+        indexed={indexed}
+        status={status}
+        onIndex={handleIndex}
+        open={drawer}
+        onClose={() => setDrawer(false)}
+      />
+      <ChatInterface
+        messages={messages}
+        query={query}
+        setQuery={setQuery}
+        onSend={handleSend}
+        loading={loading}
+        ready={indexed.length > 0}
+        files={files}
+        onAdd={addFiles}
+        onIndex={handleIndex}
+        status={status}
+        indexed={indexed}
+        onNew={() => setMessages([])}
+        onMenu={() => setDrawer(true)}
+      />
     </div>
   );
 }
-
-export default App;
