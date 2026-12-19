@@ -1,5 +1,6 @@
-from langchain_community.vectorstores import FAISS
+import os
 
+from langchain_community.vectorstores import FAISS
 from hybrid import bm25_search, reciprocal_rank_fusion
 from rag_engine import embedding_model
 
@@ -29,7 +30,7 @@ def first_hit(docs, pages):
 
 
 def main(k=3):
-    db = FAISS.load_local("faiss_index", embedding_model, allow_dangerous_deserialization=True)
+    db = FAISS.load_local(os.environ.get("INDEX_DIR", "faiss_index"), embedding_model, allow_dangerous_deserialization=True)
     chunks = list(db.docstore._dict.values())
     ranks = {"FAISS": [], "Hybrid": []}
 

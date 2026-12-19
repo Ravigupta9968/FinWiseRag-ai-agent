@@ -1,4 +1,5 @@
 import os
+import re
 import pdfplumber
 from langchain_core.documents import Document 
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -11,7 +12,7 @@ embedding_model = HuggingFaceEmbeddings(model_name="sentence-transformers/all-Mi
 SCORE_THRESHOLD = 1.3  # score kam = match achha
 
 # Batch PDF Processing Function
-def process_batch_pdfs(file_paths):
+def process_batch_pdfs(file_paths, index_dir):
     """
     Accepts a LIST of file paths, reads all of them, and builds a single merged index.
     """
@@ -49,7 +50,8 @@ def process_batch_pdfs(file_paths):
         chunks = text_splitter.split_documents(all_documents)
 
         vector_store = FAISS.from_documents(chunks, embedding_model)
-        vector_store.save_local("faiss_index")
+        os.makedirs(index_dir, exist_ok=True)
+        vector_store.save_local(index_dir)
         
         return True, f"Successfully indexed {len(file_paths)} documents!"
         
@@ -57,10 +59,28 @@ def process_batch_pdfs(file_paths):
         print(f"Error processing batch: {e}")
         return False, str(e)
 
+OVERVIEW = re.compile(r"summar|overview|main points|key points|outline", re.I)
+
+
+def sample_chunks(index_dir, n=8):
+    """Evenly spaced chunks across the whole document."""
+    db = FAISS.load_local(index_dir, embedding_model, allow_dangerous_deserialization=True)
+    chunks = [d for d in db.docstore._dict.values() if d.metadata.get("page")]
+    chunks.sort(key=lambda d: (d.metadata.get("source", ""), d.metadata["page"]))
+    if len(chunks) <= n:
+        return chunks
+    step = len(chunks) / n
+    return [chunks[int(i * step)] for i in range(n)]
+
 # Context Retrieval Function same rahega
-def get_answer_context(query, threshold=SCORE_THRESHOLD):
+def get_answer_context(query, index_dir, threshold=SCORE_THRESHOLD):
     try:
-        db = FAISS.load_local("faiss_index", embedding_model, allow_dangerous_deserialization=True)
+        if OVERVIEW.search(query):
+            return "\n\n".join(
+                f"[File: {d.metadata.get('source')} | Page: {d.metadata.get('page')}]\n{d.page_content}"
+                for d in sample_chunks(index_dir, 8)
+           )
+        db = FAISS.load_local(index_dir, embedding_model, allow_dangerous_deserialization=True)
         dense = db.similarity_search_with_score(query, k=20)
 
         score = dense[0][1]
