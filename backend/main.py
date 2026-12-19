@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from groq import Groq
@@ -16,6 +16,10 @@ from formatting import format_sources, small_talk
 from agent import run_agent
 from prompts import AGENT_PROMPT, SYSTEM_PROMPT
 from ddgs import DDGS
+from ratelimit import RateLimiter
+from sessions import cleanup_old, index_dir
+from rag_engine import process_batch_pdfs, get_answer_context, sample_chunks
+from suggest import make_suggestions
 
 app = FastAPI()
 
@@ -44,12 +48,28 @@ class QueryRequest(BaseModel):
     question: str
     history: List[ChatMessage] = []
 
-def is_index_available():
-    """Checks if the FAISS index folder exists."""
-    return os.path.exists("faiss_index")
+chat_limit = RateLimiter(limit=20)
+upload_limit = RateLimiter(limit=5)
 
-@app.post("/upload")
-def upload_documents(files: List[UploadFile] = File(...)):
+
+def get_session(x_session_id: str = Header(None)):
+    try:
+        return index_dir(x_session_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Missing or invalid session id.")
+
+
+def limit(limiter):
+    def check(request: Request):
+        forwarded = request.headers.get("x-forwarded-for")
+        ip = forwarded.split(",")[0].strip() if forwarded else request.client.host
+        if not limiter.allow(ip):
+            raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
+    return check
+
+@app.post("/upload", dependencies=[Depends(limit(upload_limit))])
+def upload_documents(files: List[UploadFile] = File(...), session_dir: str = Depends(get_session)):
+    cleanup_old()
     with tempfile.TemporaryDirectory() as temp_dir:
         paths = []
         for file in files:
@@ -66,21 +86,22 @@ def upload_documents(files: List[UploadFile] = File(...)):
                 buffer.write(data)
             paths.append(path)
 
-        success, message = process_batch_pdfs(paths)
+        success, message = process_batch_pdfs(paths, session_dir)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)
 
-    return {"message": message, "filenames": [os.path.basename(p) for p in paths]}
+    suggestions = make_suggestions(client, "openai/gpt-oss-20b", sample_chunks(session_dir, 6))
+    return {"message": message, "filenames": [os.path.basename(p) for p in paths], "suggestions": suggestions}
 
-@app.post("/chat")
-def chat_with_pdf(request: QueryRequest):
+@app.post("/chat", dependencies=[Depends(limit(chat_limit))])
+def chat_with_pdf(request: QueryRequest, session_dir: str = Depends(get_session)):
     # Greetings need no search or LLM call
     reply = small_talk(request.question)
     if reply:
         return {"response": reply, "source_context": ""}
 
-    if not is_index_available():
+    if not os.path.exists(session_dir):
         return {
             "response": "Please upload a PDF file from the sidebar first.",
             "source_context": "",
@@ -109,7 +130,7 @@ REPLY STYLE: {reply_style}"""
             "openai/gpt-oss-20b",
             AGENT_PROMPT,
             user_message,
-            lambda q: get_answer_context(q, threshold=None),
+            lambda q: get_answer_context(q, session_dir, threshold=None),
             search_web,
             history=history,
         )

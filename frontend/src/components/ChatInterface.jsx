@@ -4,10 +4,8 @@ import remarkGfm from 'remark-gfm';
 import { FiArrowUp, FiCopy, FiCheck, FiExternalLink, FiMenu, FiPlus } from 'react-icons/fi';
 
 const IDEAS = [
-  { t: 'Summarize', d: 'Give me the main points in five bullets' },
+  { t: 'Summarize', d: 'Summarize this document in five bullet points' },
   { t: 'Explain', d: 'Explain the key terms in simple words' },
-  { t: 'Find numbers', d: 'Which dates, amounts or limits are mentioned?' },
-  { t: 'Check a rule', d: 'What deadlines or conditions apply?' },
 ];
 
 function parseSources(text = '') {
@@ -57,7 +55,7 @@ function Copy({ text }) {
   );
 }
 
-export default function ChatInterface({ messages, query, setQuery, onSend, loading, ready, indexed, onNew, onMenu, files, onAdd, onIndex, status }) {
+export default function ChatInterface({ messages, query, setQuery, onSend, loading, ready, suggestions = [], indexed, onNew, onMenu, files, onAdd, onIndex, status }) {
   const end = useRef(null);
   useEffect(() => {
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -80,9 +78,9 @@ export default function ChatInterface({ messages, query, setQuery, onSend, loadi
               <p>Answers cite the file and page they come from.</p>
               {ready ? (
                 <div className="ideas">
-                  {IDEAS.map((x) => (
-                    <button key={x.t} onClick={() => onSend(x.d)}>
-                      <strong>{x.t}</strong><span>{x.d}</span>
+                  {(suggestions.length ? suggestions.map((q) => ({ t: q })) : IDEAS).map((x) => (
+                    <button key={x.t} onClick={() => onSend(x.d || x.t)}>
+                      <strong>{x.t}</strong>{x.d && <span>{x.d}</span>}
                     </button>
                   ))}
                 </div>

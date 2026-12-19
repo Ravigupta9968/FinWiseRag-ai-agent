@@ -6,9 +6,24 @@ import './index.css';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://finwiserag-backend.onrender.com';
 
+function getSessionId() {
+  try {
+    let id = localStorage.getItem('finwise_session');
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem('finwise_session', id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+const HEADERS = { 'X-Session-Id': getSessionId() };
+
 export default function App() {
   const [files, setFiles] = useState([]);
   const [indexed, setIndexed] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);
   const [messages, setMessages] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -26,9 +41,11 @@ export default function App() {
     const body = new FormData();
     files.forEach((f) => body.append('files', f));
     try {
-      await axios.post(`${API_URL}/upload`, body);
+      const up = await axios.post(`${API_URL}/upload`, body, { headers: HEADERS });
+      setSuggestions(up.data.suggestions || []);
       setIndexed(files.map((f) => f.name));
       setFiles([]);
+      setMessages([]);
       setStatus({ state: 'ready', text: 'Ready. Ask anything about these files.' });
       setDrawer(false);
     } catch (err) {
@@ -48,10 +65,15 @@ export default function App() {
     setQuery('');
     setLoading(true);
     try {
-      const res = await axios.post(`${API_URL}/chat`, { question, history });
+      const res = await axios.post(`${API_URL}/chat`, { question, history }, { headers: HEADERS });
       setMessages((p) => [...p, { role: 'ai', content: res.data.response, source: res.data.source_context }]);
-    } catch {
-      setMessages((p) => [...p, { role: 'ai', error: true, content: 'Could not reach the server. Check your connection and try again.' }]);
+    } catch (err) {
+      const limited = err.response?.status === 429;
+      setMessages((p) => [...p, {
+        role: 'ai',
+        error: true,
+        content: limited ? err.response.data.detail : 'Could not reach the server. Check your connection and try again.',
+      }]);
     }
     setLoading(false);
   };
@@ -75,6 +97,7 @@ export default function App() {
         onSend={handleSend}
         loading={loading}
         ready={indexed.length > 0}
+        suggestions={suggestions}
         files={files}
         onAdd={addFiles}
         onIndex={handleIndex}
