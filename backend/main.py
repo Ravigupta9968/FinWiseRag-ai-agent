@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 import os
 import time
 from typing import List
-import shutil
 from datetime import datetime
 from rag_engine import process_batch_pdfs, get_answer_context
 import tempfile
@@ -133,6 +132,7 @@ REPLY STYLE: {reply_style}"""
             lambda q: get_answer_context(q, session_dir, threshold=None),
             search_web,
             history=history,
+            question=request.question,
         )
     except Exception as e:
         print(f"Agent Error: {e}")

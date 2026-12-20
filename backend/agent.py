@@ -31,13 +31,17 @@ TOOLS = [
 
 MAX_ROUNDS = 3
 
+
 def _ask(client, model, messages, tool_choice):
     return client.chat.completions.create(
         model=model, messages=messages, tools=TOOLS, tool_choice=tool_choice, temperature=0
     ).choices[0].message
 
-def run_agent(client, model, system_prompt, user_message, doc_search, web_search, history=None):
-    """Let the model call tools until it can answer. Returns (answer, source_markdown)."""
+
+def run_agent(client, model, system_prompt, user_message, doc_search, web_search,
+              history=None, question=None):
+    """Search the documents first (done by our code), then let the model use tools.
+    Returns (answer, source_markdown)."""
     tools_impl = {"search_documents": doc_search, "web_search": web_search}
     messages = (
         [{"role": "system", "content": system_prompt}]
@@ -46,21 +50,19 @@ def run_agent(client, model, system_prompt, user_message, doc_search, web_search
     )
     doc_ctx, web_ctx = "", ""
 
+    if question:
+        print(f"AGENT TOOL: search_documents({question!r}) [automatic first step]")
+        first = doc_search(question) or "No results found."
+        doc_ctx += "\n\n" + first
+        messages += [
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "first_search", "type": "function",
+                 "function": {"name": "search_documents", "arguments": json.dumps({"query": question})}}]},
+            {"role": "tool", "tool_call_id": "first_search", "content": first},
+        ]
+
     for round_no in range(MAX_ROUNDS + 1):
-        if round_no == MAX_ROUNDS:
-            choice = "none"
-        elif round_no == 0:
-            # Always look in the documents first
-            choice = {"type": "function", "function": {"name": "search_documents"}}
-        else:
-            choice = "auto"
-        try:
-            reply = _ask(client, model, messages, choice)
-        except Exception as e:
-            if round_no != 0:
-                raise
-            print(f"Forced tool choice failed ({e}); using auto")
-            reply = _ask(client, model, messages, "auto")
+        reply = _ask(client, model, messages, "none" if round_no == MAX_ROUNDS else "auto")
 
         if not reply.tool_calls:
             answer = reply.content or ""
