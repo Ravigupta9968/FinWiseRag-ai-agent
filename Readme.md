@@ -12,17 +12,14 @@ Upload PDFs and ask questions about them in English, Hindi or Hinglish. An AI ag
 (The backend runs on a free tier, so the first request after a pause can take about a minute.)
 
 ## Screenshots
+<sub>Upload a PDF and get starter questions ⬇ </sub>
+![Upload a PDF and get starter questions](docs/FinWiseRAG_start.PNG)
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/FinWiseRAG_start.png" alt="Upload a PDF and pick a starter question"></td>
-    <td width="50%"><img src="docs/FinWiseRAG_answer.png" alt="Answer with file and page citations"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Upload a PDF and get starter questions</sub></td>
-    <td align="center"><sub>Answers cite the file and page</sub></td>
-  </tr>
-</table>
+
+
+<sub>Answers cite the file and page ⬇</sub>
+![Answer with file and page citations](docs/FinWiseRAG_answer.PNG)
+
 
 ## Features
 
