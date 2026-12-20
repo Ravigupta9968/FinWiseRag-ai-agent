@@ -24,7 +24,7 @@ app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["https://fin-wise-rag-ai-agent.vercel.app", "http://localhost:5173", "http://localhost:3000"],,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -161,22 +161,6 @@ def search_web(query):
             print(f"Web Search Error (attempt {attempt}): {e}")
             time.sleep(attempt)
     return ""
-
-
-def to_english_query(question):
-    try:
-        result = client.chat.completions.create(
-            model="openai/gpt-oss-20b",
-            temperature=0,
-            messages=[
-                {"role": "system", "content": "Rewrite the user's message as a short English search query. If it is already English, return it unchanged. Reply with the query only."},
-                {"role": "user", "content": question},
-            ],
-        )
-        return result.choices[0].message.content.strip() or question
-    except Exception as e:
-        print(f"Query Rewrite Error: {e}")
-        return question
 
 
 if __name__ == "__main__":
