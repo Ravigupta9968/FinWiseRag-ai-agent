@@ -2,6 +2,7 @@ venv/
 __pycache__/
 faiss_index/
 indexes/
+models/
 .env
 .pytest_cache/
 *.pdf
