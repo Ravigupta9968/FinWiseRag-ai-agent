@@ -3,6 +3,7 @@ backend/venv/
 backend/__pycache__/
 backend/faiss_index/
 backend/indexes/
+backend/models/
 backend/uploads/
 backend/.env
 backend/.pytest_cache/

@@ -2,13 +2,13 @@ import os
 import re
 import pdfplumber
 from langchain_core.documents import Document 
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from hybrid import bm25_search, reciprocal_rank_fusion
 from pdf_text import extract_page_text
+from embeddings import LightEmbeddings
 
-embedding_model = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+embedding_model = LightEmbeddings()
 SCORE_THRESHOLD = 1.3  # score kam = match achha
 
 # Batch PDF Processing Function
