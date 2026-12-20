@@ -58,7 +58,7 @@ flowchart LR
     G --> R[Answer with file and page citations]
 ```
 
-1. **Ingestion:** each PDF page is extracted (column-aware), split into chunks that keep `source` and `page` metadata,`embedded with MiniLM (all-MiniLM-L6-v2) through fastembed (ONNX, no PyTorch)`, and stored in a FAISS index inside the user's session folder.
+1. **Ingestion:** each PDF page is extracted (column-aware), split into chunks that keep `source` and `page` metadata,embedded with `MiniLM (all-MiniLM-L6-v2)` through `fastembed (ONNX, no PyTorch)`, and stored in a FAISS index inside the user's session folder.
 2. **Retrieval:** the agent writes an English search query, and the tool returns the best chunks from dense search and BM25, merged by rank.
 3. **Answering:** the model answers only from the tool results, cites `(file, Page N)`, and starts web answers with "Based on web search results". If the document does not contain the answer, it says so.
 
@@ -68,7 +68,7 @@ flowchart LR
 |---|---|
 | Backend | Python 3.11, FastAPI, Uvicorn |
 | LLM | Groq API (`openai/gpt-oss-20b`), tool calling |
-| Retrieval | LangChain, FAISS, `rank-bm25`, sentence-transformers |
+| Retrieval | LangChain, FAISS, `rank-bm25`, fastembed |
 | PDF parsing | pdfplumber |
 | Web search | `ddgs` (DuckDuckGo) |
 | Frontend | React 19, Vite, react-markdown |
@@ -154,7 +154,7 @@ Open http://localhost:3000.
 
 ```bash
 cd backend
-python -m pytest -q            # 29 unit tests
+python -m pytest -q            # 30 unit tests
 ```
 
 GitHub Actions runs the backend tests and the frontend build on every push and pull request.
